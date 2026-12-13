@@ -3,117 +3,226 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar: Calibrated Pre-Token Valuation & Farm Intelligence</title>
+<title>Token Launch Radar — Calibrated Pre-Token Valuation &amp; Farm Route</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#board">Skip to board</a>
 <div class="shell">
+
   <header class="top">
-    <div class="brand">
-      <span class="mark"></span>
-      <span class="brand-name">TOKEN LAUNCH RADAR v2</span>
-    </div>
+    <div class="brand"><span class="mark"></span><span class="brand-name">TOKEN LAUNCH RADAR</span><span class="brand-ver" id="meta-version">radar-v3-evidence</span></div>
     <div class="top-meta">
-      <span id="meta-date">Snapshot: --</span>
-      <span id="meta-watchlist">Watchlist: 40</span>
-      <span id="meta-board">Board: --</span>
-      <span>Claim Valuation Only</span>
+      <span id="meta-date">Snapshot: —</span>
+      <span id="meta-source">Source: —</span>
+      <span id="meta-floor">TVL floor: —</span>
     </div>
   </header>
 
-  <section class="lede">
-    <div>
-      <h1>Calibrated Pre-Token Protocol Valuation & Airdrop Intelligence</h1>
-      <p>Valuing pre-token protocols by anchoring them to market-calibrated category multiples, TVL, 7-day velocity, protocol maturity, and chain breadth. Every valuation is the entry's analytical claim derived directly from the sealed DefiLlama snapshot, never a launch prediction.</p>
+  <section class="cover">
+    <div class="cover-head">
+      <h1>What is a pre-token protocol worth,<br>and is farming it worth your week?</h1>
+      <p class="lede">Every protocol in the snapshot is accounted for below. Ranked protocols get a
+      conditional value (what the token could be worth <em>if</em> it launches), a launch-odds estimate,
+      and an expected value — then a farm verdict priced in dollars per hour of your time.</p>
     </div>
-    <div class="facts" id="summary-facts">
-      <div class="fact"><span>Watchlist Covered</span><b id="f-watchlist">40 / 40</b></div>
-      <div class="fact"><span>Ranked Board Size</span><b id="f-board">--</b></div>
-      <div class="fact"><span>Live Token Benchmarks</span><b id="f-live">24</b></div>
-      <div class="fact"><span>Calibration Standard</span><b>Market Median</b></div>
+
+    <div class="cards">
+      <article class="card" aria-label="Universe ledger">
+        <div class="card-label">The ledger — every protocol counted</div>
+        <div class="big"><span id="led-total">—</span><span class="big-sub">protocols in snapshot</span></div>
+        <div class="segbar" id="led-bar" role="img" aria-label="Ledger split"></div>
+        <ul class="seglist">
+          <li><i class="dot d-ranked"></i><b id="led-ranked">—</b> ranked pre-token board</li>
+          <li><i class="dot d-live"></i><b id="led-live">—</b> already have a live token</li>
+          <li><i class="dot d-aside"></i><b id="led-aside">—</b> set aside, reasons listed</li>
+        </ul>
+        <p class="card-note" id="led-rule">—</p>
+        <p class="card-foot" id="led-watch">Watchlist coverage: —</p>
+      </article>
+
+      <article class="card" aria-label="Held-out validation">
+        <div class="card-label">Held-out validation — does the model work?</div>
+        <div class="val-grid">
+          <div class="val"><span class="val-num" id="val-auc">—</span><span class="val-lab">launch-odds AUC</span></div>
+          <div class="val"><span class="val-num" id="val-brier">—</span><span class="val-lab">Brier score (lower is better)</span></div>
+          <div class="val"><span class="val-num" id="val-mederr">—</span><span class="val-lab">valuation median |log<sub>10</sub> error|</span></div>
+          <div class="val"><span class="val-num" id="val-within">—</span><span class="val-lab">valued within 2× of market</span></div>
+        </div>
+        <p class="card-note" id="val-note">—</p>
+        <p class="card-foot" id="val-base">Baseline: —</p>
+      </article>
+
+      <article class="card card-route" aria-label="Weekly farm route">
+        <div class="card-label">This week's route — one wallet, one week</div>
+        <div class="big"><span id="route-net">—</span><span class="big-sub">expected net / hour</span></div>
+        <ul class="seglist">
+          <li>Capital deployed <b id="route-cap">—</b> across <b id="route-legs">—</b> legs</li>
+          <li>All-in cost <b id="route-cost">—</b> · time <b id="route-hours">—</b></li>
+        </ul>
+        <ol class="route-legs" id="route-list"></ol>
+      </article>
     </div>
+
+    <p class="honesty"><b>Read this before the numbers.</b> Launch odds are a model of how often
+    <em>similar</em> protocols already have a token — they do not predict whether or when any single
+    protocol will launch one. Implied value = conditional value × odds is this work's own claim,
+    an expected-value yardstick for ranking, not a price forecast.</p>
   </section>
 
-  <div class="controls" id="controls">
-    <div class="field">
+  <div class="controls">
+    <div class="field grow">
       <label for="q">Search</label>
-      <input type="search" id="q" placeholder="Search name, slug, chain or category...">
+      <input type="search" id="q" placeholder="Name, slug, chain or category…">
     </div>
     <div class="field">
-      <label for="category">Category</label>
-      <select id="category">
-        <option value="all">All Categories</option>
+      <label for="f-category">Category</label>
+      <select id="f-category"><option value="all">All categories</option></select>
+    </div>
+    <div class="field">
+      <label for="f-chain">Chain</label>
+      <select id="f-chain"><option value="all">All chains</option></select>
+    </div>
+    <div class="field">
+      <label for="f-verdict">Verdict</label>
+      <select id="f-verdict">
+        <option value="all">All verdicts</option>
+        <option value="FARM">FARM</option>
+        <option value="MARGINAL">MARGINAL</option>
+        <option value="WAIT">WAIT</option>
       </select>
     </div>
     <div class="field">
-      <label for="chain">Chain</label>
-      <select id="chain">
-        <option value="all">All Chains</option>
-      </select>
-    </div>
-    <div class="field">
-      <label>View Mode</label>
+      <label>View</label>
       <div class="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="true" data-tab="pre-token" id="tab-pre">Ranked Board</button>
-        <button type="button" role="tab" aria-selected="false" data-tab="live" id="tab-live">Live Market Peers</button>
-        <button type="button" role="tab" aria-selected="false" data-tab="model" id="tab-model">Model & Multiples</button>
+        <button type="button" role="tab" aria-selected="true" data-tab="board">Ranked board</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="live">Live peers</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="model">Model</button>
       </div>
     </div>
-    <div class="count" id="row-count">-- rows</div>
+    <div class="count" id="row-count">—</div>
   </div>
 
-  <main id="board" tabindex="-1">
-    <div class="panel">
+  <main>
+    <section id="view-board" class="panel">
       <div class="table-wrap">
-        <table id="main-table">
-          <thead>
-            <tr id="table-head"></tr>
-          </thead>
-          <tbody id="table-body"></tbody>
+        <table>
+          <thead><tr>
+            <th class="num">#</th><th>Protocol</th><th>Category</th>
+            <th class="num">TVL</th><th class="num">7d</th><th class="num">Launch odds</th>
+            <th class="num">Conditional value</th><th class="num">Implied (EV)</th>
+            <th>Verdict</th><th class="num">Farm net / hr</th>
+          </tr></thead>
+          <tbody id="board-body"></tbody>
         </table>
       </div>
-    </div>
+      <p class="table-foot">Click a row for the full breakdown: valuation build-up, odds, farm cost sheet and step list.
+      Conditional value assumes a token launches; implied value weights it by the odds.</p>
+    </section>
+
+    <section id="view-live" class="panel" hidden>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Protocol</th><th>Category</th><th>Chains</th>
+            <th class="num">TVL</th><th class="num">Market cap</th><th class="num">7d</th>
+            <th class="num">Mcap / TVL</th>
+          </tr></thead>
+          <tbody id="live-body"></tbody>
+        </table>
+      </div>
+      <p class="table-foot">The calibration set: protocols that already have a token. Their market caps
+      are what the valuation model learns from — and what it is tested against, held out.</p>
+    </section>
+
+    <section id="view-model" class="panel model" hidden>
+      <h2>How the numbers are made</h2>
+
+      <h3>1 · Conditional value — size curve + category residual</h3>
+      <p>On live peers we fit <code>log<sub>10</sub>(mcap) = a + b · log<sub>10</sub>(TVL)</code>.
+      The slope <code>b</code> is negative (<span id="m-slope">size slope —</span>): big protocols trade at a
+      <em>lower</em> mcap/TVL multiple than small ones, so a single flat category multiple systematically
+      overvalues whales and undervalues minnows. Each category then gets a residual — the median gap
+      between its peers' actual caps and the size curve — shrunk toward zero when the category has few
+      peers. Conditional value = size curve × category residual, applied to the protocol's TVL.</p>
+
+      <h3>2 · Launch odds — logistic regression, honestly scoped</h3>
+      <p>A logistic model estimates how often protocols <em>like this one</em> already have a token.
+      Features: log TVL, protocol age, chain breadth, 7-day TVL change, and category.
+      It is a base-rate model of the snapshot, not a prediction that a given team will launch,
+      and it says nothing about timing. Implied value = conditional value × odds is an
+      expected-value ranking device — this work's claim, labelled as such.</p>
+
+      <h3>3 · Validation — 5-fold held-out, nothing graded on its own homework</h3>
+      <p id="m-val-odds">—</p>
+      <p id="m-val-valuation">—</p>
+      <p>Both models are refit on four folds and scored on the fifth, rotating until every protocol
+      has been scored by a model that never saw it. The valuation baseline is the naive approach —
+      one global median mcap/TVL multiple for everything — so the improvement shown on the cover
+      is measured against the simplest thing a reader could do themselves.</p>
+
+      <h3>4 · What was removed from v1, and why</h3>
+      <ul>
+        <li><b>Growth multiplier</b> (7-day change scaled into value) — hand-tuned constant, never
+        validated; momentum now enters only through the odds model, where it has to earn its weight.</li>
+        <li><b>Maturity multiplier</b> (age ramp 0.6→1.0) — same problem, and it double-counted age,
+        which also belongs in odds. A protocol being old does not make its hypothetical token worth more;
+        it makes a launch more or less likely.</li>
+        <li><b>Chain-breadth multiplier</b> (+5% per extra chain) — invented precision. Chain count is
+        now an odds feature with a fitted coefficient instead of a guessed one.</li>
+        <li><b>Flat winsorized category multiple</b> — replaced by the size curve + residual above;
+        the flat multiple ignored the strongest pattern in the data, that multiples shrink with size.</li>
+      </ul>
+
+      <h3>5 · Farm verdicts and the weekly route</h3>
+      <p>Each ranked protocol carries a farm sheet: capital to deploy, gas, step count, hours, and the
+      expected gross from its implied value under a stated airdrop-share assumption. Net per hour
+      decides the verdict — <span class="pill v-farm">FARM</span> clears the bar,
+      <span class="pill v-marginal">MARGINAL</span> is close, <span class="pill v-wait">WAIT</span> does not
+      pay for your time. The weekly route chains the best legs one wallet can actually run in a week
+      on the stated capital, costs included.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="num">Leg</th><th>Protocol</th><th class="num">Capital</th>
+        <th class="num">Cost</th><th class="num">Hours</th><th>Verdict</th><th>Action</th></tr></thead>
+        <tbody id="route-body"></tbody>
+      </table></div>
+
+      <h3>6 · The set-aside ledger</h3>
+      <p>Nothing is silently dropped. Protocols excluded from the board are counted here with reasons,
+      so the ranked board can be audited against the full snapshot.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Reason set aside</th><th class="num">Count</th></tr></thead>
+        <tbody id="aside-body"></tbody>
+      </table></div>
+
+      <h3>7 · Category multiples (for reference)</h3>
+      <p>Raw median mcap/TVL per category among live peers, and the multiple the model effectively
+      assigns after the size curve and residual shrinkage. Shown so readers can sanity-check the
+      model against the naive numbers.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Category</th><th class="num">Live peers</th>
+        <th class="num">Median mcap / TVL</th><th class="num">Assigned multiple</th></tr></thead>
+        <tbody id="mult-body"></tbody>
+      </table></div>
+    </section>
   </main>
 
-  <section id="model-section" class="model-panel" style="display: none;">
-    <h2>Valuation Model & Category Calibration</h2>
-    <p>Pre-token protocols are valued by anchoring their TVL to empirical market multiples derived from tokenized peers in the same category, adjusted for growth velocity, maturity age, and multi-chain breadth.</p>
-    
-    <div class="formula-box">
-      <h3>Core Formula</h3>
-      <code>implied_value_usd = max(1, round(tvl_usd × category_multiple × growth_mult × maturity_mult × chain_mult))</code>
-      <ul>
-        <li><b>Category Multiple:</b> Median Mcap/TVL ratio of live-token protocols in the same category, winsorized to [0.02, 2.00]. Falls back to global median if fewer than 3 live peers exist.</li>
-        <li><b>Growth Multiplier:</b> <code>1 + (clamp(change_7d, -60, 120) / 100) × 0.5</code>. Missing growth counts as 0%.</li>
-        <li><b>Maturity Multiplier:</b> <code>0.6 + min(age_days, 1095) / 1095 × 0.4</code> (unknown listed_at defaults to 365 days).</li>
-        <li><b>Chain Breadth Multiplier:</b> <code>1 + 0.05 × min(chains.length - 1, 4)</code>, capped at 1.20.</li>
-      </ul>
-    </div>
-
-    <h3>Category Multiples Table (Derived from Snapshot)</h3>
-    <div class="table-wrap">
-      <table class="multiples-table">
-        <thead>
-          <tr><th>Category</th><th>Live Peers Count</th><th>Median Mcap / TVL Ratio</th><th>Assigned Multiple</th></tr>
-        </thead>
-        <tbody id="multiples-tbody"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <aside id="detail-drawer" class="detail" hidden>
-    <div class="detail-head">
-      <div>
-        <span class="sub" id="detail-category">--</span>
-        <h2 id="detail-title">--</h2>
-        <span class="sub" id="detail-slug">--</span>
-      </div>
-      <button type="button" class="close" id="detail-close" aria-label="Close detail view">✕</button>
-    </div>
-    <div id="detail-content"></div>
-  </aside>
+  <footer class="foot">
+    <span id="foot-note">Implied values are this work's analytical claim from a single snapshot — not financial advice, not a launch prediction.</span>
+  </footer>
 </div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Protocol detail">
+  <div class="drawer-head">
+    <div>
+      <span class="sub" id="d-category">—</span>
+      <h2 id="d-title">—</h2>
+      <span class="sub" id="d-slug">—</span>
+    </div>
+    <button type="button" class="close" id="d-close" aria-label="Close detail">×</button>
+  </div>
+  <div id="d-content"></div>
+</aside>
 
 <script src="../data.js"></script>
 <script src="app.js"></script>
