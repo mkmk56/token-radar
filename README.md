@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/token-radar-01/mkmk56/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/mkmk56/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-Token Launch Radar v3 ranks the true pre-token protocols in a sealed DefiLlama
+Token Launch Radar v4 ranks the true pre-token protocols in a sealed DefiLlama
 snapshot by expected value, with every number on the cover recomputed from the
 snapshot on each run and validated held-out.
 
@@ -30,12 +30,17 @@ MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 
 ## Model
 
-- **Peer odds** — logistic regression on the 442 comparable protocols
-  (244 with a token, 198 without): size, age, 7-day growth, chain breadth and
-  a smoothed category token rate. Deterministic stratified 5-fold held-out:
-  **AUC 0.776, Brier 0.193** (category rate computed inside each training
-  fold). Odds describe how token-like a profile is among comparable peers;
-  they do not predict whether or when a token launches.
+- **Peer odds** — ridge logistic regression (Newton/IRLS to convergence,
+  lambda=5) on the 518 comparable protocols (309 with a token, 209 without;
+  versioned redeploys are excluded from ranking as duplicates but kept as
+  training peers, wrapped/staked/bridged and CEX products excluded from
+  both): size, age, 7-day change, chains, category, and brand-family peer
+  token presence (same-first-word listings, training rows only, self
+  excluded). Deterministic stratified 5-fold held-out: **AUC 0.868,
+  Brier 0.146**; on the 442 non-versioned peers alone the same predictions
+  score AUC 0.854, Brier 0.156. All target encodings are computed inside
+  each training fold. Odds describe how token-like a profile is among
+  comparable peers; they do not predict whether or when a token launches.
 - **Conditional value** — size curve `log10(mcap/TVL) = a + b*(log10(TVL)-8)`
   plus a shrunk category residual, fit on 92 live peers (slope b = -0.606:
   bigger protocols trade at lower mcap/TVL). 5-fold held-out median absolute

@@ -44,7 +44,7 @@
   /* ---------- cover ---------- */
   var led = D.ledger || {}, val = D.validation || {}, route = D.weekly_route || {};
   var vo = val.odds || {}, vv = val.valuation || {};
-  $('meta-version').textContent = D.model_version || 'radar-v3-evidence';
+  $('meta-version').textContent = D.model_version || 'radar-v4-evidence';
   $('meta-date').textContent = 'Snapshot: ' + (D.as_of || '—');
   $('meta-source').textContent = 'Source: ' + (D.source || '—');
   $('meta-floor').textContent = 'TVL floor: ' + money(D.floor_usd);

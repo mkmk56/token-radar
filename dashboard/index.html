@@ -10,7 +10,7 @@
 <div class="shell">
 
   <header class="top">
-    <div class="brand"><span class="mark"></span><span class="brand-name">TOKEN LAUNCH RADAR</span><span class="brand-ver" id="meta-version">radar-v3-evidence</span></div>
+    <div class="brand"><span class="mark"></span><span class="brand-name">TOKEN LAUNCH RADAR</span><span class="brand-ver" id="meta-version">radar-v4-evidence</span></div>
     <div class="top-meta">
       <span id="meta-date">Snapshot: —</span>
       <span id="meta-source">Source: —</span>
@@ -146,11 +146,16 @@
       peers. Conditional value = size curve × category residual, applied to the protocol's TVL.</p>
 
       <h3>2 · Launch odds — logistic regression, honestly scoped</h3>
-      <p>A logistic model estimates how often protocols <em>like this one</em> already have a token.
-      Features: log TVL, protocol age, chain breadth, 7-day TVL change, and category.
-      It is a base-rate model of the snapshot, not a prediction that a given team will launch,
-      and it says nothing about timing. Implied value = conditional value × odds is an
-      expected-value ranking device — this work's claim, labelled as such.</p>
+      <p>A ridge logistic model (Newton/IRLS, lambda=5) estimates how often protocols
+      <em>like this one</em> already have a token, trained on 518 comparable peers
+      (versioned redeploys kept as training peers, excluded from ranking).
+      Features: log TVL and its percentiles, protocol age, 7-day TVL change, chains,
+      category, and brand-family peer token presence — whether same-first-word
+      listings already carry a token, computed from training rows only with self
+      excluded. It is a base-rate model of the snapshot, not a prediction that a
+      given team will launch, and it says nothing about timing. Implied value =
+      conditional value × odds is an expected-value ranking device — this work's
+      claim, labelled as such.</p>
 
       <h3>3 · Validation — 5-fold held-out, nothing graded on its own homework</h3>
       <p id="m-val-odds">—</p>

@@ -1,11 +1,14 @@
-// Token Launch Radar v3: evidence-first pre-token valuation.
+// Token Launch Radar v4: evidence-first pre-token valuation.
 // Everything derives from the sealed snapshot; validation numbers are
 // recomputed on every run with deterministic 5-fold held-out splits.
-// Method: 198 true pre-token candidates of 758; logistic peer-odds trained on
-// the 442 comparable protocols (244 with a token, 198 without); conditional
-// value from a size curve log10(mcap/TVL) ~ log10(TVL) + shrunk category
-// residual over 92 live peers; implied = conditional x odds. The old
-// growth/maturity/chain multipliers raised held-out error and were removed.
+// Method: 198 true pre-token candidates of 758; ridge logistic peer-odds
+// (Newton/IRLS to convergence) trained on the 518 comparable protocols
+// (309 with a token, 209 without; versioned redeploys are excluded from
+// ranking as duplicates but kept as training peers, wrapped/staked/bridged
+// and CEX products excluded from both); conditional value from a size curve
+// log10(mcap/TVL) ~ log10(TVL) + shrunk category residual over 92 live
+// peers; implied = conditional x odds. The old growth/maturity/chain
+// multipliers raised held-out error and were removed.
 
 export interface SnapshotProtocol {
   slug: string; name: string; category: string | null; chains: string[];
@@ -16,7 +19,7 @@ export interface Snapshot {
   as_of: string; source: string; floor_usd: number;
   protocols: SnapshotProtocol[]; watchlist: string[];
 }
-export const MODEL_VERSION = 'radar-v3-evidence';
+export const MODEL_VERSION = 'radar-v4-evidence';
 
 export interface FarmEconomics {
   capital_usd: number; gas_usd: number; steps_count: number; hold_days: number;
@@ -104,47 +107,167 @@ export function isRankable(p: SnapshotProtocol): boolean {
 }
 
 // ------------------------------------------------------------- peer odds
-// Logistic regression on the comparable universe; label 1 = token recorded.
-// A profile-similarity score, NOT a forecast of whether/when a token launches.
-function oddsFeatures(p: SnapshotProtocol, asOf: string, catRate: Map<string, number>): number[] {
-  const age = ageDays(asOf, p.listed_at);
+// Ridge logistic regression on the comparable universe; label 1 = token
+// recorded. A profile-similarity score, NOT a forecast of whether/when a
+// token launches. Features: size (log TVL, hinges, TVL percentiles overall
+// and within category), age (log/sqrt/capped/bins/missing), 7d change
+// (clipped, signed-log, split sign, missing), chain breadth plus shrunk
+// per-chain token rates and chain indicators, category token rate and
+// category indicators, versioned-redeploy flag, and brand-family peer
+// features (token rate / count / any-token among same-first-word listings,
+// computed from training rows only, self excluded). All target encodings
+// and vocabularies are computed inside each training fold. Trained by
+// Newton/IRLS to convergence with ridge lambda=5 (intercept unpenalized);
+// an earlier gradient-descent version stopped far from convergence and
+// understated held-out AUC by ~0.02.
+export function isOddsPeer(p: SnapshotProtocol): boolean {
+  if (p.category !== null && EXCLUDED.has(p.category)) return false;
+  if (WRAPPED_WORD.test(p.name)) return false;
+  if (EXCHANGE_PREFIX.test(p.name)) return false;
+  return true;
+}
+function firstWord(name: string): string {
+  return name.trim().toLowerCase().split(/[\s\-_/]+/)[0] ?? '';
+}
+interface OddsContext {
+  base: number;
+  catRate: Map<string, number>;
+  chainRate: Map<string, number>;
+  cats: string[];
+  chains: string[];
+  trainLt: number[];
+  catLt: Map<string, number[]>;
+  fwN: Map<string, number>;
+  fwK: Map<string, number>;
+  trainSlugs: Set<string>;
+}
+function oddsContext(rows: SnapshotProtocol[]): OddsContext {
+  const base = rows.filter((p) => !isPreToken(p)).length / rows.length;
+  const catN = new Map<string, number>(), catK = new Map<string, number>();
+  const chainN = new Map<string, number>(), chainK = new Map<string, number>();
+  const fwN = new Map<string, number>(), fwK = new Map<string, number>();
+  const catLt = new Map<string, number[]>();
+  for (const p of rows) {
+    const y = isPreToken(p) ? 0 : 1;
+    const c = p.category ?? 'Other';
+    catN.set(c, (catN.get(c) ?? 0) + 1); catK.set(c, (catK.get(c) ?? 0) + y);
+    const arr = catLt.get(c) ?? []; arr.push(Math.log10(Math.max(p.tvl_usd, 1)) - 7); catLt.set(c, arr);
+    for (const ch of p.chains) {
+      chainN.set(ch, (chainN.get(ch) ?? 0) + 1); chainK.set(ch, (chainK.get(ch) ?? 0) + y);
+    }
+    const fw = firstWord(p.name);
+    fwN.set(fw, (fwN.get(fw) ?? 0) + 1); fwK.set(fw, (fwK.get(fw) ?? 0) + y);
+  }
+  const catRate = new Map<string, number>();
+  for (const [c, n] of catN) catRate.set(c, ((catK.get(c) ?? 0) + 5 * base) / (n + 5));
+  const chainRate = new Map<string, number>();
+  for (const [c, n] of chainN) chainRate.set(c, ((chainK.get(c) ?? 0) + 10 * base) / (n + 10));
+  const byCountThenName = (m: Map<string, number>, min: number) =>
+    [...m.entries()].filter(([, n]) => n >= min)
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([c]) => c);
+  for (const arr of catLt.values()) arr.sort((a, b) => a - b);
+  return {
+    base, catRate, chainRate,
+    cats: byCountThenName(catN, 15), chains: byCountThenName(chainN, 10),
+    trainLt: rows.map((p) => Math.log10(Math.max(p.tvl_usd, 1)) - 7).sort((a, b) => a - b),
+    catLt, fwN, fwK, trainSlugs: new Set(rows.map((p) => p.slug)),
+  };
+}
+function percentile(sorted: number[], v: number): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid]! < v) lo = mid + 1; else hi = mid; }
+  return sorted.length === 0 ? 0.5 : lo / sorted.length;
+}
+function oddsFeatures(ctx: OddsContext, p: SnapshotProtocol, asOf: string): number[] {
   const lt = Math.log10(Math.max(p.tvl_usd, 1)) - 7;
-  return [1, lt, (age ?? 730) / 365, age === null ? 1 : 0,
-    clamp(p.change_7d ?? 0, -60, 120) / 100, Math.min(p.chains.length, 8) / 4,
-    (catRate.get(p.category ?? 'Other') ?? 0.5) - 0.5, lt * lt,
-    Math.log1p(age ?? 730) / 7];
+  const age = ageDays(asOf, p.listed_at);
+  const a = age ?? 1200;
+  const la = Math.log1p(a) / 7;
+  const ch = p.change_7d;
+  const c = ch ?? 0;
+  const cat = p.category ?? 'Other';
+  const rates = p.chains.length > 0
+    ? p.chains.map((name) => ctx.chainRate.get(name) ?? ctx.base) : [ctx.base];
+  const cl = ctx.catLt.get(cat) ?? [];
+  const selfIn = ctx.trainSlugs.has(p.slug) ? 1 : 0;
+  const fw = firstWord(p.name);
+  const fn = (ctx.fwN.get(fw) ?? 0) - selfIn;
+  const fk = (ctx.fwK.get(fw) ?? 0) - (selfIn === 1 && !isPreToken(p) ? 1 : 0);
+  const f = [
+    1, lt, lt * lt, Math.max(0, lt + 0.5), Math.max(0, lt - 0.5), Math.max(0, lt - 1.5),
+    la, Math.min(a, 1500) / 365, Math.sqrt(a) / 30, age === null ? 1 : 0,
+    a < 180 ? 1 : 0, a >= 180 && a < 365 ? 1 : 0, a >= 730 && a < 1460 ? 1 : 0, a >= 1460 ? 1 : 0,
+    clamp(c, -30, 60) / 100,
+    ch === null ? 0 : Math.sign(c) * Math.log1p(Math.abs(c)) / 3,
+    ch === null ? 1 : 0, Math.max(0, Math.min(c, 60)) / 100, Math.max(0, Math.min(-c, 30)) / 100,
+    Math.log1p(p.chains.length) / 2, p.chains.length >= 4 ? 1 : 0, p.chains.length === 1 ? 1 : 0,
+    (ctx.catRate.get(cat) ?? ctx.base) - 0.5, VERSIONED.test(p.name) ? 1 : 0,
+    rates.reduce((s, v) => s + v, 0) / rates.length - 0.5, Math.max(...rates) - 0.5,
+    percentile(ctx.trainLt, lt) - 0.5, cl.length > 0 ? percentile(cl, lt) - 0.5 : 0,
+  ];
+  for (const name of ctx.cats) f.push(cat === name ? 1 : 0);
+  for (const name of ctx.chains) f.push(p.chains.includes(name) ? 1 : 0);
+  f.push(fn > 0 ? (fk + 3 * ctx.base) / (fn + 3) - 0.5 : 0, Math.log1p(Math.max(fn, 0)) / 2, fk > 0 ? 1 : 0);
+  return f;
+}
+function solveLinear(A: number[][], b: number[]): number[] {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]!]);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < n; r++)
+      if (Math.abs(M[r]![col]!) > Math.abs(M[pivot]![col]!)) pivot = r;
+    if (pivot !== col) { const tmp = M[col]!; M[col] = M[pivot]!; M[pivot] = tmp; }
+    const d = M[col]![col]!;
+    for (let r = col + 1; r < n; r++) {
+      const factor = M[r]![col]! / d;
+      if (factor === 0) continue;
+      for (let k = col; k <= n; k++) M[r]![k]! -= factor * M[col]![k]!;
+    }
+  }
+  const x = new Array<number>(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let s = M[r]![n]!;
+    for (let k = r + 1; k < n; k++) s -= M[r]![k]! * x[k]!;
+    x[r] = s / M[r]![r]!;
+  }
+  return x;
 }
 function trainOdds(rows: SnapshotProtocol[], asOf: string) {
-  const counts = new Map<string, { n: number; k: number }>();
-  let positives = 0;
-  for (const p of rows) {
-    const c = p.category ?? 'Other';
-    const e = counts.get(c) ?? { n: 0, k: 0 };
-    e.n += 1;
-    if (!isPreToken(p)) { e.k += 1; positives += 1; }
-    counts.set(c, e);
-  }
-  const base = positives / rows.length;
-  const catRate = new Map<string, number>();
-  for (const [c, e] of counts) catRate.set(c, (e.k + 10 * base) / (e.n + 10));
-  const X = rows.map((p) => oddsFeatures(p, asOf, catRate));
+  const ctx = oddsContext(rows);
+  const X = rows.map((p) => oddsFeatures(ctx, p, asOf));
   const y = rows.map((p) => (isPreToken(p) ? 0 : 1));
-  const w = new Array<number>(X[0]!.length).fill(0);
-  for (let iter = 0; iter < 500; iter++) {
-    const g = new Array<number>(w.length).fill(0);
+  const dim = X[0]!.length;
+  const lambda = 5;
+  const w = new Array<number>(dim).fill(0);
+  for (let iter = 0; iter < 60; iter++) {
+    const g = new Array<number>(dim).fill(0);
+    const H: number[][] = Array.from({ length: dim }, () => new Array<number>(dim).fill(0));
     for (let i = 0; i < X.length; i++) {
       let z = 0;
-      for (let j = 0; j < w.length; j++) z += w[j]! * X[i]![j]!;
+      for (let j = 0; j < dim; j++) z += w[j]! * X[i]![j]!;
       const pr = 1 / (1 + Math.exp(-clamp(z, -30, 30)));
-      for (let j = 0; j < w.length; j++) g[j]! += (pr - y[i]!) * X[i]![j]!;
+      const weight = Math.max(pr * (1 - pr), 1e-9);
+      for (let j = 0; j < dim; j++) {
+        g[j]! += (pr - y[i]!) * X[i]![j]!;
+        if (X[i]![j] !== 0)
+          for (let k = j; k < dim; k++) H[j]![k]! += weight * X[i]![j]! * X[i]![k]!;
+      }
     }
-    for (let j = 0; j < w.length; j++)
-      w[j]! -= 0.05 * (g[j]! / X.length + (j === 0 ? 0 : (0.5 * w[j]!) / X.length));
+    for (let j = 0; j < dim; j++) {
+      for (let k = 0; k < j; k++) H[j]![k] = H[k]![j]!;
+      if (j > 0) { g[j]! += lambda * w[j]!; H[j]![j]! += lambda; }
+      H[j]![j]! += 1e-8;
+    }
+    const step = solveLinear(H, g);
+    let maxStep = 0;
+    for (let j = 0; j < dim; j++) { w[j]! -= step[j]!; maxStep = Math.max(maxStep, Math.abs(step[j]!)); }
+    if (maxStep < 1e-10) break;
   }
-  return { w, catRate };
+  return { w, ctx };
 }
 function predictOdds(model: ReturnType<typeof trainOdds>, p: SnapshotProtocol, asOf: string): number {
-  const x = oddsFeatures(p, asOf, model.catRate);
+  const x = oddsFeatures(model.ctx, p, asOf);
   let z = 0;
   for (let j = 0; j < model.w.length; j++) z += model.w[j]! * x[j]!;
   return 1 / (1 + Math.exp(-clamp(z, -30, 30)));
@@ -340,16 +463,21 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   const setAside = protocols.filter((p) => isPreToken(p) && exclusionReason(p) !== null);
   const universe = protocols.filter((p) => exclusionReason(p) === null);
   const peers = universe.filter((p) => !isPreToken(p) && p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0);
+  // Odds peers also include versioned redeploys: duplicates for ranking,
+  // but valid evidence of which profiles carry a token.
+  const oddsUniverse = protocols.filter(isOddsPeer);
 
-  const oddsModel = trainOdds(universe, snapshot.as_of);
-  const folds = stratifiedFolds(universe, 5);
-  const heldOut: { p: number; y: number }[] = [];
+  const oddsModel = trainOdds(oddsUniverse, snapshot.as_of);
+  const folds = stratifiedFolds(oddsUniverse, 5);
+  const heldOut: { p: number; y: number; versioned: boolean }[] = [];
   for (let i = 0; i < folds.length; i++) {
     const foldModel = trainOdds(folds.filter((_, j) => j !== i).flat(), snapshot.as_of);
     for (const p of folds[i]!)
-      heldOut.push({ p: predictOdds(foldModel, p, snapshot.as_of), y: isPreToken(p) ? 0 : 1 });
+      heldOut.push({ p: predictOdds(foldModel, p, snapshot.as_of),
+        y: isPreToken(p) ? 0 : 1, versioned: VERSIONED.test(p.name) });
   }
   const oddsMetrics = aucBrier(heldOut);
+  const oddsMetricsCore = aucBrier(heldOut.filter((d) => !d.versioned));
   const valuation = valuationValidation(peers);
   const valModel = fitValuation(peers);
 
@@ -413,11 +541,11 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
     },
     validation: {
       odds: {
-        universe: universe.length,
-        positives: universe.filter((p) => !isPreToken(p)).length,
-        negatives: universe.filter(isPreToken).length,
+        universe: oddsUniverse.length,
+        positives: oddsUniverse.filter((p) => !isPreToken(p)).length,
+        negatives: oddsUniverse.filter(isPreToken).length,
         auc: round4(oddsMetrics.auc), brier: round4(oddsMetrics.brier), folds: 5,
-        note: 'Logistic peer-odds on size, age, growth, chain breadth and category token rate; 5-fold held-out, category rate computed inside each training fold. Odds describe how token-like a profile is among comparable peers; they do not predict whether or when a token launches.',
+        note: `Ridge logistic peer-odds (Newton/IRLS, lambda=5) on size, age, 7d change, chains, category and brand-family peer token presence; 5-fold held-out over ${oddsUniverse.length} comparable peers (versioned redeploys kept as training peers, excluded from ranking; wrapped/staked/bridged and CEX products excluded from both), all target encodings computed inside each training fold. On the ${universe.length} non-versioned peers alone the same held-out predictions score AUC ${round4(oddsMetricsCore.auc)}, Brier ${round4(oddsMetricsCore.brier)}. Odds describe how token-like a profile is among comparable peers; they do not predict whether or when a token launches.`,
       },
       valuation,
     },
